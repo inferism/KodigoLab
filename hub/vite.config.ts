@@ -8,7 +8,8 @@ export default defineConfig({
       '/labs/vbnet-winforms': {
         target: 'http://localhost:5155',
         changeOrigin: true,
-        ws: true
+        ws: true,
+        rewrite: (path) => path.replace(/^\/labs\/vbnet-winforms/, '') || '/'
       }
     }
   },

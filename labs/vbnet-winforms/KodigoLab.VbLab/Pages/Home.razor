@@ -1,0 +1,169 @@
+﻿@page "/"
+@using System.Windows.Forms
+@using KodigoLab.VbEngine
+@using KodigoLab.VbLab.Services
+@inject WasmMetadataLoader MetadataLoader
+
+<div class="workbench">
+    <header class="rail">
+        <div class="rail-left">
+            <a class="back-link" href="/">← KodigoLab</a>
+            <span class="rail-badge">LAB-01 · Roslyn VB.NET Spike</span>
+        </div>
+        <div class="rail-right">
+            <button class="btn-run" @onclick="CompileAndRunAsync" disabled="@_isCompiling">
+                @(_isCompiling ? "Compiling..." : "▶ Run VB.NET")
+            </button>
+        </div>
+    </header>
+
+    <div class="split">
+        <section class="left-pane">
+            <textarea class="code-editor" @bind="_code" @bind:event="oninput" spellcheck="false" aria-label="VB.NET Code Editor"></textarea>
+
+            <div class="diagnostics" aria-live="polite">
+                @if (!string.IsNullOrEmpty(_runtimeError))
+                {
+                    <div class="diag-err">Runtime Error: @_runtimeError</div>
+                }
+                else if (_diagnostics.Any(d => d.Severity == "Error"))
+                {
+                    @foreach (var d in _diagnostics.Where(d => d.Severity == "Error"))
+                    {
+                        <div class="diag-err">@d.Id (Line @d.Line, Col @d.Column): @d.Message</div>
+                    }
+                }
+                else if (_session is not null)
+                {
+                    <div class="diag-ok">Compiled with Roslyn VB.NET. Click LogButton on the right form to test your handler.</div>
+                }
+                else
+                {
+                    <div style="color: var(--ink-secondary);">Click <strong>Run VB.NET</strong> to compile and bind Form1.</div>
+                }
+            </div>
+        </section>
+
+        <section class="right-pane">
+            <div class="wf-window">
+                <div class="wf-titlebar">
+                    <span>@(_session?.Form.Text ?? SpikeForm.Title)</span>
+                    <span style="color:#666; font-family: var(--font-mono); font-size:11px;">— □ ×</span>
+                </div>
+                <div class="wf-body">
+                    <div>
+                        <div class="ctrl-tag">LogButton : Button</div>
+                        <button class="wf-button" @onclick="OnLogButtonClick" disabled="@(_session is null)">
+                            @(_session?.GetControl<Button>("LogButton")?.Text ?? "Log Message")
+                        </button>
+                    </div>
+                    <div>
+                        <div class="ctrl-tag">StatusLabel : Label</div>
+                        <div class="wf-label">
+                            @(_session?.GetControl<Label>("StatusLabel")?.Text ?? "Ready")
+                        </div>
+                    </div>
+                </div>
+
+                @if (_activeMessage is not null)
+                {
+                    <div class="msgbox-backdrop">
+                        <div class="msgbox" role="dialog" aria-modal="true" aria-label="@_activeMessage.Caption">
+                            <div class="msgbox-title">@_activeMessage.Caption</div>
+                            <div class="msgbox-body">@_activeMessage.Text</div>
+                            <div class="msgbox-footer">
+                                <button class="wf-button" style="width:auto; padding:4px 16px;" @onclick="DismissMessage">OK</button>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </section>
+    </div>
+</div>
+
+@code {
+    private static readonly FormSpec SpikeForm = new(
+        "Form1 — VB.NET Spike",
+        [
+            new ControlSpec("LogButton", ControlKind.Button, "Log Message"),
+            new ControlSpec("StatusLabel", ControlKind.Label, "Ready")
+        ]);
+
+    private string _code = @"Public Class Form1
+    Private clicks As Integer = 0
+
+    Private Sub LogButton_Click(sender As Object, e As EventArgs) Handles LogButton.Click
+        clicks += 1
+        StatusLabel.Text = ""Clicked "" & clicks & "" time(s)""
+        MessageBox.Show(""Hello from real Roslyn VB.NET! Click #"" & clicks, ""KodigoLab"")
+    End Sub
+End Class";
+
+    private bool _isCompiling;
+    private VbRuntimeSession? _session;
+    private IReadOnlyList<VbDiagnostic> _diagnostics = [];
+    private string? _runtimeError;
+    private MessageBoxEntry? _activeMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CompileAndRunAsync();
+    }
+
+    private async Task CompileAndRunAsync()
+    {
+        _isCompiling = true;
+        _runtimeError = null;
+        _activeMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var refs = await MetadataLoader.GetReferencesAsync();
+            var result = VbCompilerService.Compile(_code, SpikeForm, refs);
+            _diagnostics = result.Diagnostics;
+
+            if (!result.Success || result.Assembly is null)
+            {
+                _session = null;
+                return;
+            }
+
+            var (session, err) = VbCompilerService.CreateSession(result.Assembly, () => InvokeAsync(StateHasChanged));
+            _session = session;
+            _runtimeError = err;
+            PullNextMessage();
+        }
+        catch (Exception ex)
+        {
+            _runtimeError = ex.Message;
+        }
+        finally
+        {
+            _isCompiling = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OnLogButtonClick()
+    {
+        if (_session is null) return;
+        _runtimeError = _session.ClickButton("LogButton");
+        PullNextMessage();
+    }
+
+    private void PullNextMessage()
+    {
+        if (_activeMessage is null && _session is not null && _session.Context.PendingMessages.Count > 0)
+        {
+            _activeMessage = _session.Context.PendingMessages.Dequeue();
+        }
+    }
+
+    private void DismissMessage()
+    {
+        _activeMessage = null;
+        PullNextMessage();
+    }
+}

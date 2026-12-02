@@ -1,0 +1,13 @@
+[
+  {
+    "id": "LAB-01",
+    "slug": "vbnet-winforms",
+    "title": "VB.NET WinForms OOP Lab",
+    "language": "VB.NET",
+    "tags": ["WinForms", "OOP", "Roslyn WASM", "Week 2"],
+    "summary": "Write real browser-compiled VB.NET code against pre-built labeled Windows Forms, organized by Week (starting with Week 2 OOP Pillars).",
+    "runtimeNote": "5 lessons · Roslyn WASM",
+    "path": "/labs/vbnet-winforms/",
+    "status": "ready"
+  }
+]

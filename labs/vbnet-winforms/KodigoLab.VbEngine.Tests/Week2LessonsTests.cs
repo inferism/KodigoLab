@@ -57,11 +57,17 @@ public class Week2LessonsTests
             Public Class BankAccount
                 Private _balance As Decimal = 0
 
-                Public Sub Deposit(amount As Decimal)
-                    If amount > 0 Then
-                        _balance += amount
-                    End If
-                End Sub
+                Public Function Deposit(amount As Decimal) As Boolean
+                    If amount <= 0 Then Return False
+                    _balance += amount
+                    Return True
+                End Function
+
+                Public Function Withdraw(amount As Decimal) As Boolean
+                    If amount <= 0 OrElse amount > _balance Then Return False
+                    _balance -= amount
+                    Return True
+                End Function
 
                 Public Function GetBalance() As Decimal
                     Return _balance
@@ -71,13 +77,65 @@ public class Week2LessonsTests
             Public Class Form1
                 Private account As New BankAccount()
 
-                Private Sub DepositButton_Click(sender As Object, e As EventArgs) Handles DepositButton.Click
+                Private Sub ShowMenu()
+                    DepositMenuButton.Visible = True
+                    WithdrawMenuButton.Visible = True
+                    CheckBalanceButton.Visible = True
+                    AmountTextBox.Visible = False
+                    ConfirmDepositButton.Visible = False
+                    ConfirmWithdrawButton.Visible = False
+                    BalanceLabel.Visible = False
+                    BackButton.Visible = False
+                End Sub
+
+                Private Sub DepositMenuButton_Click(sender As Object, e As EventArgs) Handles DepositMenuButton.Click
+                    DepositMenuButton.Visible = False
+                    WithdrawMenuButton.Visible = False
+                    CheckBalanceButton.Visible = False
+                    AmountTextBox.Clear()
+                    AmountTextBox.Visible = True
+                    ConfirmDepositButton.Visible = True
+                    BackButton.Visible = True
+                End Sub
+
+                Private Sub WithdrawMenuButton_Click(sender As Object, e As EventArgs) Handles WithdrawMenuButton.Click
+                    DepositMenuButton.Visible = False
+                    WithdrawMenuButton.Visible = False
+                    CheckBalanceButton.Visible = False
+                    AmountTextBox.Clear()
+                    AmountTextBox.Visible = True
+                    ConfirmWithdrawButton.Visible = True
+                    BackButton.Visible = True
+                End Sub
+
+                Private Sub CheckBalanceButton_Click(sender As Object, e As EventArgs) Handles CheckBalanceButton.Click
+                    DepositMenuButton.Visible = False
+                    WithdrawMenuButton.Visible = False
+                    CheckBalanceButton.Visible = False
+                    BalanceLabel.Visible = True
+                    BackButton.Visible = True
+                    BalanceLabel.Text = "Balance: " & account.GetBalance()
+                End Sub
+
+                Private Sub BackButton_Click(sender As Object, e As EventArgs) Handles BackButton.Click
+                    ShowMenu()
+                End Sub
+
+                Private Sub ConfirmDepositButton_Click(sender As Object, e As EventArgs) Handles ConfirmDepositButton.Click
                     Dim amount As Decimal = Val(AmountTextBox.Text)
-                    If amount <= 0 Then
-                        MessageBox.Show("Amount must be positive.")
+                    If Not account.Deposit(amount) Then
+                        MessageBox.Show("Amount must be greater than 0.")
                         Return
                     End If
-                    account.Deposit(amount)
+                    BalanceLabel.Text = "Balance: " & account.GetBalance()
+                End Sub
+
+                Private Sub ConfirmWithdrawButton_Click(sender As Object, e As EventArgs) Handles ConfirmWithdrawButton.Click
+                    Dim amount As Decimal = Val(AmountTextBox.Text)
+                    If Not account.Withdraw(amount) Then
+                        MessageBox.Show("Insufficient balance or invalid amount.")
+                        Return
+                    End If
                     BalanceLabel.Text = "Balance: " & account.GetBalance()
                 End Sub
             End Class
@@ -87,13 +145,65 @@ public class Week2LessonsTests
             Public Class Form1
                 Private runningTotal As Decimal = 0
 
-                Private Sub DepositButton_Click(sender As Object, e As EventArgs) Handles DepositButton.Click
+                Private Sub ShowMenu()
+                    DepositMenuButton.Visible = True
+                    WithdrawMenuButton.Visible = True
+                    CheckBalanceButton.Visible = True
+                    AmountTextBox.Visible = False
+                    ConfirmDepositButton.Visible = False
+                    ConfirmWithdrawButton.Visible = False
+                    BalanceLabel.Visible = False
+                    BackButton.Visible = False
+                End Sub
+
+                Private Sub DepositMenuButton_Click(sender As Object, e As EventArgs) Handles DepositMenuButton.Click
+                    DepositMenuButton.Visible = False
+                    WithdrawMenuButton.Visible = False
+                    CheckBalanceButton.Visible = False
+                    AmountTextBox.Visible = True
+                    ConfirmDepositButton.Visible = True
+                    BackButton.Visible = True
+                End Sub
+
+                Private Sub WithdrawMenuButton_Click(sender As Object, e As EventArgs) Handles WithdrawMenuButton.Click
+                    DepositMenuButton.Visible = False
+                    WithdrawMenuButton.Visible = False
+                    CheckBalanceButton.Visible = False
+                    AmountTextBox.Visible = True
+                    ConfirmWithdrawButton.Visible = True
+                    BackButton.Visible = True
+                End Sub
+
+                Private Sub CheckBalanceButton_Click(sender As Object, e As EventArgs) Handles CheckBalanceButton.Click
+                    DepositMenuButton.Visible = False
+                    WithdrawMenuButton.Visible = False
+                    CheckBalanceButton.Visible = False
+                    BalanceLabel.Visible = True
+                    BackButton.Visible = True
+                    BalanceLabel.Text = "Balance: " & runningTotal
+                End Sub
+
+                Private Sub BackButton_Click(sender As Object, e As EventArgs) Handles BackButton.Click
+                    ShowMenu()
+                End Sub
+
+                Private Sub ConfirmDepositButton_Click(sender As Object, e As EventArgs) Handles ConfirmDepositButton.Click
                     Dim amount As Decimal = Val(AmountTextBox.Text)
                     If amount <= 0 Then
                         MessageBox.Show("Invalid")
                         Return
                     End If
                     runningTotal += amount
+                    BalanceLabel.Text = "Balance: " & runningTotal
+                End Sub
+
+                Private Sub ConfirmWithdrawButton_Click(sender As Object, e As EventArgs) Handles ConfirmWithdrawButton.Click
+                    Dim amount As Decimal = Val(AmountTextBox.Text)
+                    If amount <= 0 OrElse amount > runningTotal Then
+                        MessageBox.Show("Invalid")
+                        Return
+                    End If
+                    runningTotal -= amount
                     BalanceLabel.Text = "Balance: " & runningTotal
                 End Sub
             End Class

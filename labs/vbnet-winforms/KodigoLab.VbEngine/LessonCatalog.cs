@@ -73,52 +73,134 @@ public static class LessonCatalog
             Code: "2.2",
             Topic: "Encapsulation",
             Title: "Encapsulation",
-            Prompt: "Build a BankAccount class that hides its balance in a Private field and exposes Public Deposit(amount) and GetBalance() methods. On DepositButton click, deposit positive amounts from AmountTextBox and update BalanceLabel; if amount <= 0, show a MessageBox warning instead.",
-            Hint: "Keep Private _balance As Decimal = 0 inside BankAccount, check If amount > 0 Then _balance += amount, and keep a single Private account As New BankAccount() field inside Form1.",
+            Prompt: "Build a BankAccount class with a Private balance field plus Public Deposit, Withdraw, and GetBalance methods. The ATM menu already switches between Deposit, Withdraw, and Check Balance views—wire ConfirmDepositButton, ConfirmWithdrawButton, and CheckBalanceButton. Show a MessageBox if an amount is <= 0 or exceeds the balance.",
+            Hint: "Keep Private _balance As Decimal = 0 inside BankAccount. In Deposit, only add when amount > 0. In Withdraw, only subtract when amount > 0 AndAlso amount <= _balance (return Boolean or check before withdrawing).",
             Form: new FormSpec(
-                "Form1 — Bank Teller",
+                "Form1 — Bank Teller ATM",
                 [
-                    new ControlSpec("AmountTextBox", ControlKind.TextBox, "", "Enter deposit amount"),
-                    new ControlSpec("DepositButton", ControlKind.Button, "Deposit"),
-                    new ControlSpec("BalanceLabel", ControlKind.Label, "Balance: 0")
+                    new ControlSpec("DepositMenuButton", ControlKind.Button, "Deposit"),
+                    new ControlSpec("WithdrawMenuButton", ControlKind.Button, "Withdraw"),
+                    new ControlSpec("CheckBalanceButton", ControlKind.Button, "Check Balance"),
+                    new ControlSpec("AmountTextBox", ControlKind.TextBox, "", "Enter amount", InitialVisible: false),
+                    new ControlSpec("ConfirmDepositButton", ControlKind.Button, "Confirm Deposit", InitialVisible: false),
+                    new ControlSpec("ConfirmWithdrawButton", ControlKind.Button, "Confirm Withdraw", InitialVisible: false),
+                    new ControlSpec("BalanceLabel", ControlKind.Label, "Balance: 0", InitialVisible: false),
+                    new ControlSpec("BackButton", ControlKind.Button, "← Back to Menu", InitialVisible: false)
                 ]),
             StarterCode: """
                 Public Class BankAccount
-                    ' TODO: Private balance field + Public Deposit() and GetBalance()
+                    ' TODO: Add Private _balance As Decimal = 0
+                    ' TODO: Add Public Deposit(amount), Withdraw(amount), and GetBalance()
                 End Class
 
                 Public Class Form1
                     Private account As New BankAccount()
 
-                    Private Sub DepositButton_Click(sender As Object, e As EventArgs) Handles DepositButton.Click
+                    ' --- ATM View Switching (already wired for you) ---
+                    Private Sub ShowMenu()
+                        DepositMenuButton.Visible = True
+                        WithdrawMenuButton.Visible = True
+                        CheckBalanceButton.Visible = True
+                        AmountTextBox.Visible = False
+                        ConfirmDepositButton.Visible = False
+                        ConfirmWithdrawButton.Visible = False
+                        BalanceLabel.Visible = False
+                        BackButton.Visible = False
+                    End Sub
+
+                    Private Sub DepositMenuButton_Click(sender As Object, e As EventArgs) Handles DepositMenuButton.Click
+                        DepositMenuButton.Visible = False
+                        WithdrawMenuButton.Visible = False
+                        CheckBalanceButton.Visible = False
+                        AmountTextBox.Clear()
+                        AmountTextBox.Visible = True
+                        ConfirmDepositButton.Visible = True
+                        BackButton.Visible = True
+                    End Sub
+
+                    Private Sub WithdrawMenuButton_Click(sender As Object, e As EventArgs) Handles WithdrawMenuButton.Click
+                        DepositMenuButton.Visible = False
+                        WithdrawMenuButton.Visible = False
+                        CheckBalanceButton.Visible = False
+                        AmountTextBox.Clear()
+                        AmountTextBox.Visible = True
+                        ConfirmWithdrawButton.Visible = True
+                        BackButton.Visible = True
+                    End Sub
+
+                    Private Sub CheckBalanceButton_Click(sender As Object, e As EventArgs) Handles CheckBalanceButton.Click
+                        DepositMenuButton.Visible = False
+                        WithdrawMenuButton.Visible = False
+                        CheckBalanceButton.Visible = False
+                        BalanceLabel.Visible = True
+                        BackButton.Visible = True
+                        ' TODO: Display account.GetBalance() in BalanceLabel.Text
+                    End Sub
+
+                    Private Sub BackButton_Click(sender As Object, e As EventArgs) Handles BackButton.Click
+                        ShowMenu()
+                    End Sub
+
+                    ' --- Your Encapsulation Logic ---
+                    Private Sub ConfirmDepositButton_Click(sender As Object, e As EventArgs) Handles ConfirmDepositButton.Click
                         Dim amount As Decimal = Val(AmountTextBox.Text)
-                        ' TODO: Reject <= 0 with MessageBox.Show(...), otherwise deposit & update BalanceLabel.Text
+                        ' TODO: If amount <= 0 show MessageBox, else deposit via account and update BalanceLabel.Text
+                    End Sub
+
+                    Private Sub ConfirmWithdrawButton_Click(sender As Object, e As EventArgs) Handles ConfirmWithdrawButton.Click
+                        Dim amount As Decimal = Val(AmountTextBox.Text)
+                        ' TODO: If amount <= 0 or > balance show MessageBox, else withdraw via account and update BalanceLabel.Text
                     End Sub
                 End Class
                 """,
             BehaviorTests:
             [
                 new BehaviorTestCase(
-                    "Accepts valid deposits and accumulates balance",
+                    "Deposit flow hides other menu options and updates balance",
                     [
-                        new TestStep(TestStepKind.SetText, "AmountTextBox", "250"),
-                        new TestStep(TestStepKind.Click, "DepositButton"),
-                        new TestStep(TestStepKind.SetText, "AmountTextBox", "100"),
-                        new TestStep(TestStepKind.Click, "DepositButton")
+                        new TestStep(TestStepKind.Click, "DepositMenuButton"),
+                        new TestStep(TestStepKind.SetText, "AmountTextBox", "300"),
+                        new TestStep(TestStepKind.Click, "ConfirmDepositButton"),
+                        new TestStep(TestStepKind.Click, "BackButton"),
+                        new TestStep(TestStepKind.Click, "CheckBalanceButton")
                     ],
                     [
-                        new BehaviorAssertion(AssertionKind.NoMessageBoxShown, "", "", "Valid positive deposits should not show an error MessageBox"),
-                        new BehaviorAssertion(AssertionKind.ControlTextContains, "BalanceLabel", "350", "BalanceLabel should show accumulated balance 350")
+                        new BehaviorAssertion(AssertionKind.NoMessageBoxShown, "", "", "Valid deposit should not show an error MessageBox"),
+                        new BehaviorAssertion(AssertionKind.ControlVisible, "DepositMenuButton", "false", "Other menu options should be hidden in Check Balance view"),
+                        new BehaviorAssertion(AssertionKind.ControlVisible, "BalanceLabel", "true", "BalanceLabel should be visible in Check Balance view"),
+                        new BehaviorAssertion(AssertionKind.ControlTextContains, "BalanceLabel", "300", "BalanceLabel should show 300 after depositing 300")
+                    ]),
+                new BehaviorTestCase(
+                    "Withdraw deducts valid amount and blocks overdraft",
+                    [
+                        new TestStep(TestStepKind.Click, "DepositMenuButton"),
+                        new TestStep(TestStepKind.SetText, "AmountTextBox", "200"),
+                        new TestStep(TestStepKind.Click, "ConfirmDepositButton"),
+                        new TestStep(TestStepKind.Click, "BackButton"),
+                        new TestStep(TestStepKind.Click, "WithdrawMenuButton"),
+                        new TestStep(TestStepKind.SetText, "AmountTextBox", "80"),
+                        new TestStep(TestStepKind.Click, "ConfirmWithdrawButton"),
+                        new TestStep(TestStepKind.SetText, "AmountTextBox", "500"),
+                        new TestStep(TestStepKind.Click, "ConfirmWithdrawButton"),
+                        new TestStep(TestStepKind.Click, "BackButton"),
+                        new TestStep(TestStepKind.Click, "CheckBalanceButton")
+                    ],
+                    [
+                        new BehaviorAssertion(AssertionKind.MessageBoxShown, "", "", "Overdraft withdrawal should trigger a MessageBox warning"),
+                        new BehaviorAssertion(AssertionKind.ControlTextContains, "BalanceLabel", "120", "Balance should be 120 after depositing 200 and withdrawing 80")
                     ]),
                 new BehaviorTestCase(
                     "Rejects non-positive deposit with MessageBox",
                     [
+                        new TestStep(TestStepKind.Click, "DepositMenuButton"),
                         new TestStep(TestStepKind.SetText, "AmountTextBox", "-50"),
-                        new TestStep(TestStepKind.Click, "DepositButton")
+                        new TestStep(TestStepKind.Click, "ConfirmDepositButton"),
+                        new TestStep(TestStepKind.Click, "BackButton"),
+                        new TestStep(TestStepKind.Click, "CheckBalanceButton")
                     ],
                     [
                         new BehaviorAssertion(AssertionKind.MessageBoxShown, "", "", "Negative deposit should trigger a MessageBox warning"),
-                        new BehaviorAssertion(AssertionKind.ControlTextContains, "BalanceLabel", "0", "BalanceLabel should remain 0 after invalid deposit")
+                        new BehaviorAssertion(AssertionKind.ControlTextContains, "BalanceLabel", "0", "Balance should remain 0 after invalid deposit")
                     ])
             ],
             StructureRules:

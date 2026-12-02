@@ -18,6 +18,7 @@ public enum AssertionKind
 {
     ControlTextContains,
     ControlTextNotEmpty,
+    ControlVisible,
     ListBoxCountEquals,
     ListBoxItemContains,
     MessageBoxShown,

@@ -120,6 +120,14 @@ public static class GraderService
                 if (!string.IsNullOrWhiteSpace(ctrl.Text)) return (true, string.Empty);
                 return (false, $"{assertion.Description} (control text was empty)");
             }
+            case AssertionKind.ControlVisible:
+            {
+                var ctrl = session.GetControl<Control>(assertion.TargetControl);
+                if (ctrl is null) return (false, $"Control '{assertion.TargetControl}' not found.");
+                var expected = string.Equals(assertion.ExpectedValue, "true", StringComparison.OrdinalIgnoreCase);
+                if (ctrl.Visible == expected) return (true, string.Empty);
+                return (false, $"{assertion.Description} (Visible was {ctrl.Visible})");
+            }
             case AssertionKind.ListBoxCountEquals:
             {
                 var list = session.GetControl<ListBox>(assertion.TargetControl);

@@ -17,7 +17,8 @@ public sealed record ControlSpec(
     ControlKind Kind,
     string Text = "",
     string Placeholder = "",
-    IReadOnlyList<string>? InitialItems = null);
+    IReadOnlyList<string>? InitialItems = null,
+    bool InitialVisible = true);
 
 public sealed record FormSpec(
     string Title,
@@ -63,6 +64,11 @@ public static class DesignerCodeGenerator
                 {
                     sb.AppendLine($"        Me.{ctrl.Name}.SelectedIndex = 0");
                 }
+            }
+
+            if (!ctrl.InitialVisible)
+            {
+                sb.AppendLine($"        Me.{ctrl.Name}.Visible = False");
             }
 
             sb.AppendLine($"        Me.Controls.Add(Me.{ctrl.Name})");

@@ -13,6 +13,9 @@ export default defineConfig({
       }
     }
   },
+  preview: {
+    proxy: {}
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true

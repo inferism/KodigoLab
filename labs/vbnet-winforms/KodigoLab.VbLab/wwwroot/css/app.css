@@ -125,15 +125,10 @@ input, textarea {
 }
 
 .boot-bar-fill {
-  width: 45%;
+  width: var(--blazor-load-percentage, 12%);
   height: 100%;
   background: var(--accent-run);
-  animation: boot-slide 1.2s ease-in-out infinite alternate;
-}
-
-@keyframes boot-slide {
-  from { transform: translateX(-20%); }
-  to { transform: translateX(140%); }
+  transition: width 160ms ease-out;
 }
 
 /* Workbench Shell */

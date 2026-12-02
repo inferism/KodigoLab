@@ -1,0 +1,11 @@
+{
+  "installCommand": "npm --prefix hub install",
+  "buildCommand": "bash scripts/build-all.sh",
+  "outputDirectory": "hub/dist",
+  "rewrites": [
+    {
+      "source": "/labs/vbnet-winforms/((?!_framework/|css/|js/|.*\\..*).*)",
+      "destination": "/labs/vbnet-winforms/index.html"
+    }
+  ]
+}

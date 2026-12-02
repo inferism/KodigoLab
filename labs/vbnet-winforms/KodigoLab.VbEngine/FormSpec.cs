@@ -16,7 +16,8 @@ public sealed record ControlSpec(
     string Name,
     ControlKind Kind,
     string Text = "",
-    string Placeholder = "");
+    string Placeholder = "",
+    IReadOnlyList<string>? InitialItems = null);
 
 public sealed record FormSpec(
     string Title,
@@ -33,13 +34,7 @@ public static class DesignerCodeGenerator
 
         foreach (var ctrl in spec.Controls)
         {
-            var typeName = ctrl.Kind switch
-            {
-                ControlKind.Button => "System.Windows.Forms.Button",
-                ControlKind.Label => "System.Windows.Forms.Label",
-                _ => "System.Windows.Forms.Control"
-            };
-            sb.AppendLine($"    Friend WithEvents {ctrl.Name} As {typeName}");
+            sb.AppendLine($"    Friend WithEvents {ctrl.Name} As {GetControlTypeName(ctrl.Kind)}");
         }
 
         sb.AppendLine();
@@ -48,20 +43,50 @@ public static class DesignerCodeGenerator
 
         foreach (var ctrl in spec.Controls)
         {
-            var typeName = ctrl.Kind switch
+            var typeName = GetControlTypeName(ctrl.Kind);
+            if (ctrl.Kind == ControlKind.TextBox && !string.IsNullOrEmpty(ctrl.Placeholder))
             {
-                ControlKind.Button => "System.Windows.Forms.Button",
-                ControlKind.Label => "System.Windows.Forms.Label",
-                _ => "System.Windows.Forms.Control"
-            };
-            sb.AppendLine($"        Me.{ctrl.Name} = New {typeName}() With {{.Name = \"{EscapeVbString(ctrl.Name)}\", .Text = \"{EscapeVbString(ctrl.Text)}\"}}");
+                sb.AppendLine($"        Me.{ctrl.Name} = New {typeName}() With {{.Name = \"{EscapeVbString(ctrl.Name)}\", .Text = \"{EscapeVbString(ctrl.Text)}\", .PlaceholderText = \"{EscapeVbString(ctrl.Placeholder)}\"}}");
+            }
+            else
+            {
+                sb.AppendLine($"        Me.{ctrl.Name} = New {typeName}() With {{.Name = \"{EscapeVbString(ctrl.Name)}\", .Text = \"{EscapeVbString(ctrl.Text)}\"}}");
+            }
+
+            if (ctrl.InitialItems is { Count: > 0 })
+            {
+                foreach (var item in ctrl.InitialItems)
+                {
+                    sb.AppendLine($"        Me.{ctrl.Name}.Items.Add(\"{EscapeVbString(item)}\")");
+                }
+                if (ctrl.Kind == ControlKind.ComboBox)
+                {
+                    sb.AppendLine($"        Me.{ctrl.Name}.SelectedIndex = 0");
+                }
+            }
+
             sb.AppendLine($"        Me.Controls.Add(Me.{ctrl.Name})");
         }
 
         sb.AppendLine("    End Sub");
+        sb.AppendLine();
+        sb.AppendLine("    Protected Overloads Function MsgBox(prompt As Object, Optional buttons As Object = Nothing, Optional title As Object = Nothing) As System.Windows.Forms.DialogResult");
+        sb.AppendLine("        Dim caption As String = If(title Is Nothing, \"MessageBox\", System.Convert.ToString(title))");
+        sb.AppendLine("        Return System.Windows.Forms.MessageBox.Show(System.Convert.ToString(prompt), caption)");
+        sb.AppendLine("    End Function");
         sb.AppendLine("End Class");
         return sb.ToString();
     }
+
+    private static string GetControlTypeName(ControlKind kind) => kind switch
+    {
+        ControlKind.Label => "System.Windows.Forms.Label",
+        ControlKind.Button => "System.Windows.Forms.Button",
+        ControlKind.TextBox => "System.Windows.Forms.TextBox",
+        ControlKind.ListBox => "System.Windows.Forms.ListBox",
+        ControlKind.ComboBox => "System.Windows.Forms.ComboBox",
+        _ => "System.Windows.Forms.Control"
+    };
 
     private static string EscapeVbString(string value) =>
         (value ?? string.Empty).Replace("\"", "\"\"");

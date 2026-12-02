@@ -3,137 +3,474 @@
 @using KodigoLab.VbEngine
 @using KodigoLab.VbLab.Services
 @inject WasmMetadataLoader MetadataLoader
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
-<div class="workbench">
+<div class="workbench" tabindex="-1" @onkeydown="HandleWorkbenchKeyDown">
     <header class="rail">
         <div class="rail-left">
-            <a class="back-link" href="/">← KodigoLab</a>
-            <span class="rail-badge">LAB-01 · Roslyn VB.NET Spike</span>
+            <a class="back-link" href="/">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5" /><path d="m12 19-7-7 7-7" />
+                </svg>
+                <span>KodigoLab</span>
+            </a>
+            <span class="rail-sep" aria-hidden="true"></span>
+            <select class="lesson-select" aria-label="Select Week and Lesson" value="@_activeLesson.Id" @onchange="OnLessonChangedAsync">
+                @foreach (var weekGroup in _lessons.GroupBy(l => new { l.WeekNumber, l.WeekTitle }))
+                {
+                    <optgroup label="@($"Week {weekGroup.Key.WeekNumber} — {weekGroup.Key.WeekTitle}")">
+                        @foreach (var item in weekGroup)
+                        {
+                            <option value="@item.Id">@($"{item.Code} {item.Title}")</option>
+                        }
+                    </optgroup>
+                }
+            </select>
         </div>
         <div class="rail-right">
-            <button class="btn-run" @onclick="CompileAndRunAsync" disabled="@_isCompiling">
-                @(_isCompiling ? "Compiling..." : "▶ Run VB.NET")
+            <button type="button" class="btn-ghost @(_confirmReset ? "confirm" : "")" @onclick="HandleResetClickAsync">
+                @(_confirmReset ? "Confirm Reset?" : "Reset")
+            </button>
+            <button type="button" class="btn-run" @onclick="CompileAndRunAsync" disabled="@_isBusy" title="Run code (Ctrl+Enter)">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <polygon points="6 3 20 12 6 21 6 3" />
+                </svg>
+                <span>@(_isBusy ? "Compiling..." : "Run")</span>
+            </button>
+            <button type="button" class="btn-check" @onclick="CheckSolutionAsync" disabled="@_isBusy" title="Check solution (Ctrl+Shift+Enter)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span>Check Solution</span>
             </button>
         </div>
     </header>
 
-    <div class="split">
-        <section class="left-pane">
-            <textarea class="code-editor" @bind="_code" @bind:event="oninput" spellcheck="false" aria-label="VB.NET Code Editor"></textarea>
+    <div class="mobile-switch" role="tablist" aria-label="Workspace view">
+        <button type="button" role="tab" aria-selected="@(_mobileTab == "code")" class="mobile-tab @(_mobileTab == "code" ? "active" : "")" @onclick='() => _mobileTab = "code"'>Code</button>
+        <button type="button" role="tab" aria-selected="@(_mobileTab == "form")" class="mobile-tab @(_mobileTab == "form" ? "active" : "")" @onclick='() => _mobileTab = "form"'>Form</button>
+    </div>
 
-            <div class="diagnostics" aria-live="polite">
-                @if (!string.IsNullOrEmpty(_runtimeError))
+    <div class="split">
+        <section class="left-pane @(_mobileTab != "code" ? "mobile-hidden" : "")">
+            <div class="brief">
+                <div class="brief-head">
+                    <div class="brief-title-wrap">
+                        <span class="brief-week">@($"Week {_activeLesson.WeekNumber} · {_activeLesson.Code}")</span>
+                        <h1 class="brief-title">@_activeLesson.Title</h1>
+                    </div>
+                    <div class="brief-actions">
+                        <button type="button" class="link-btn" @onclick="() => _showHint = !_showHint">
+                            @(_showHint ? "Hide Hint" : "Hint")
+                        </button>
+                        <button type="button" class="link-btn" @onclick="() => _briefCollapsed = !_briefCollapsed">
+                            @(_briefCollapsed ? "Expand" : "Collapse")
+                        </button>
+                    </div>
+                </div>
+                @if (!_briefCollapsed)
                 {
-                    <div class="diag-err">Runtime Error: @_runtimeError</div>
+                    <div class="brief-body">
+                        <p>@_activeLesson.Prompt</p>
+                        <div class="brief-chips">
+                            @foreach (var ctrl in _activeLesson.Form.Controls)
+                            {
+                                <span class="ctrl-chip">@ctrl.Name</span>
+                            }
+                        </div>
+                        @if (_showHint)
+                        {
+                            <div class="hint-box">@_activeLesson.Hint</div>
+                        }
+                    </div>
                 }
-                else if (_diagnostics.Any(d => d.Severity == "Error"))
+            </div>
+
+            <div class="editor-wrap">
+                <div id="monaco-host" class="monaco-host" style="display: @(_monacoReady ? "block" : "none");"></div>
+                @if (!_monacoReady)
                 {
-                    @foreach (var d in _diagnostics.Where(d => d.Severity == "Error"))
+                    <textarea class="code-editor" value="@_code" @oninput="OnTextareaInput" spellcheck="false" aria-label="VB.NET Code Editor"></textarea>
+                }
+            </div>
+
+            <div class="drawer">
+                <div class="drawer-tabs">
+                    <div class="tab-group" role="tablist">
+                        <button type="button" role="tab" aria-selected="@(_drawerTab == "compiler")" class="drawer-tab @(_drawerTab == "compiler" ? "active" : "")" @onclick='() => _drawerTab = "compiler"'>
+                            Compiler Output
+                        </button>
+                        <button type="button" role="tab" aria-selected="@(_drawerTab == "tests")" class="drawer-tab @(_drawerTab == "tests" ? "active" : "")" @onclick='() => _drawerTab = "tests"'>
+                            Tests
+                        </button>
+                    </div>
+                    @if (_hasRunOnce)
                     {
-                        <div class="diag-err">@d.Id (Line @d.Line, Col @d.Column): @d.Message</div>
+                        var errCount = _diagnostics.Count(d => d.Severity == "Error");
+                        if (!string.IsNullOrEmpty(_runtimeError) || errCount > 0)
+                        {
+                            <span class="drawer-summary fail">@(errCount > 0 ? $"{errCount} error(s)" : "Runtime error")</span>
+                        }
+                        else if (_session is not null)
+                        {
+                            <span class="drawer-summary pass">Compiled OK</span>
+                        }
                     }
-                }
-                else if (_session is not null)
-                {
-                    <div class="diag-ok">Compiled with Roslyn VB.NET. Click LogButton on the right form to test your handler.</div>
-                }
-                else
-                {
-                    <div style="color: var(--ink-secondary);">Click <strong>Run VB.NET</strong> to compile and bind Form1.</div>
-                }
+                </div>
+
+                <div class="drawer-body" aria-live="polite">
+                    @if (_drawerTab == "compiler")
+                    {
+                        @if (!string.IsNullOrEmpty(_runtimeError))
+                        {
+                            <div class="diag-err">Runtime Error: @_runtimeError</div>
+                        }
+                        else if (_diagnostics.Any(d => d.Severity == "Error"))
+                        {
+                            @foreach (var d in _diagnostics.Where(d => d.Severity == "Error"))
+                            {
+                                <div class="diag-err">@d.Id (Line @d.Line, Col @d.Column): @d.Message</div>
+                            }
+                        }
+                        else if (_session is not null)
+                        {
+                            <div class="diag-ok">Compiled with Roslyn VB.NET. Interact with the mock form on the right bench.</div>
+                        }
+                        else
+                        {
+                            <div class="diag-muted">Press Run (Ctrl+Enter) to compile and bind Form1.</div>
+                        }
+                    }
+                    else
+                    {
+                        @if (string.IsNullOrEmpty(_checkNotice))
+                        {
+                            <div class="diag-muted">Click Check Solution (Ctrl+Shift+Enter) to run automated behavior and OOP checks.</div>
+                        }
+                        else
+                        {
+                            <div class="diag-muted">@_checkNotice</div>
+                        }
+                    }
+                </div>
             </div>
         </section>
 
-        <section class="right-pane">
-            <div class="wf-window">
-                <div class="wf-titlebar">
-                    <span>@(_session?.Form.Text ?? SpikeForm.Title)</span>
-                    <span style="color:#666; font-family: var(--font-mono); font-size:11px;">— □ ×</span>
-                </div>
-                <div class="wf-body">
-                    <div>
-                        <div class="ctrl-tag">LogButton : Button</div>
-                        <button class="wf-button" @onclick="OnLogButtonClick" disabled="@(_session is null)">
-                            @(_session?.GetControl<Button>("LogButton")?.Text ?? "Log Message")
-                        </button>
-                    </div>
-                    <div>
-                        <div class="ctrl-tag">StatusLabel : Label</div>
-                        <div class="wf-label">
-                            @(_session?.GetControl<Label>("StatusLabel")?.Text ?? "Ready")
-                        </div>
-                    </div>
-                </div>
+        <section class="right-pane @(_mobileTab != "form" ? "mobile-hidden" : "")">
+            <div class="bench-toolbar">
+                <span class="bench-label">Live WinForms Bench</span>
+                <label class="toggle-label">
+                    <input type="checkbox" @bind="_showControlTags" />
+                    <span>Control Names</span>
+                </label>
+            </div>
 
-                @if (_activeMessage is not null)
-                {
-                    <div class="msgbox-backdrop">
-                        <div class="msgbox" role="dialog" aria-modal="true" aria-label="@_activeMessage.Caption">
-                            <div class="msgbox-title">@_activeMessage.Caption</div>
-                            <div class="msgbox-body">@_activeMessage.Text</div>
-                            <div class="msgbox-footer">
-                                <button class="wf-button" style="width:auto; padding:4px 16px;" @onclick="DismissMessage">OK</button>
+            <div class="form-stage">
+                <div class="wf-window">
+                    <div class="wf-titlebar">
+                        <span>@(_session?.Form.Text ?? _activeLesson.Form.Title)</span>
+                        <span class="wf-chrome" aria-hidden="true"><span>—</span><span>□</span><span>×</span></span>
+                    </div>
+
+                    <div class="wf-body">
+                        @foreach (var spec in _activeLesson.Form.Controls)
+                        {
+                            var liveControl = _session?.GetControl<Control>(spec.Name);
+                            if (liveControl is not null && !liveControl.Visible)
+                            {
+                                continue;
+                            }
+                            var isPulsed = _pulsedControls.Contains(spec.Name);
+
+                            <div class="wf-control-slot">
+                                @if (_showControlTags)
+                                {
+                                    <div class="ctrl-tag @(isPulsed ? "tag-pulse" : "")">@($"{spec.Name} : {spec.Kind}")</div>
+                                }
+
+                                @switch (spec.Kind)
+                                {
+                                    case ControlKind.Label:
+                                        <div class="wf-label" style="@GetForeColorStyle(liveControl)">@(liveControl?.Text ?? spec.Text)</div>
+                                        break;
+
+                                    case ControlKind.TextBox:
+                                        var tb = liveControl as TextBox;
+                                        <input type="text"
+                                               class="wf-textbox"
+                                               value="@(tb?.Text ?? spec.Text)"
+                                               placeholder="@(tb?.PlaceholderText ?? spec.Placeholder)"
+                                               disabled="@(tb is not null && !tb.Enabled)"
+                                               @oninput="e => OnTextBoxInput(spec.Name, e.Value?.ToString())" />
+                                        break;
+
+                                    case ControlKind.Button:
+                                        var btn = liveControl as Button;
+                                        <button type="button"
+                                                class="wf-button"
+                                                disabled="@(_session is null || (btn is not null && !btn.Enabled))"
+                                                @onclick="() => OnButtonClick(spec.Name)">
+                                            @(btn?.Text ?? spec.Text)
+                                        </button>
+                                        break;
+
+                                    case ControlKind.ComboBox:
+                                        var combo = liveControl as ComboBox;
+                                        var comboItems = combo is not null
+                                            ? combo.Items.Select(x => x?.ToString() ?? string.Empty).ToList()
+                                            : (spec.InitialItems?.ToList() ?? []);
+                                        <select class="wf-combo"
+                                                disabled="@(_session is null || (combo is not null && !combo.Enabled))"
+                                                value="@(combo?.SelectedIndex ?? (comboItems.Count > 0 ? 0 : -1))"
+                                                @onchange="e => OnComboChange(spec.Name, e.Value?.ToString())">
+                                            @for (var i = 0; i < comboItems.Count; i++)
+                                            {
+                                                <option value="@i">@comboItems[i]</option>
+                                            }
+                                        </select>
+                                        break;
+
+                                    case ControlKind.ListBox:
+                                        var list = liveControl as ListBox;
+                                        var listItems = list is not null
+                                            ? list.Items.Select(x => x?.ToString() ?? string.Empty).ToList()
+                                            : (spec.InitialItems?.ToList() ?? []);
+                                        var selectedIdx = list?.SelectedIndex ?? -1;
+                                        <div class="wf-listbox" role="listbox" aria-label="@spec.Name">
+                                            @if (listItems.Count == 0)
+                                            {
+                                                <div class="wf-listbox-empty">(empty)</div>
+                                            }
+                                            else
+                                            {
+                                                @for (var i = 0; i < listItems.Count; i++)
+                                                {
+                                                    var idx = i;
+                                                    <button type="button"
+                                                            role="option"
+                                                            aria-selected="@(selectedIdx == idx)"
+                                                            class="wf-listbox-item @(selectedIdx == idx ? "selected" : "")"
+                                                            @onclick="() => OnListSelect(spec.Name, idx)">
+                                                        @listItems[idx]
+                                                    </button>
+                                                }
+                                            }
+                                        </div>
+                                        break;
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    @if (_activeMessage is not null)
+                    {
+                        <div class="msgbox-backdrop">
+                            <div class="msgbox" role="dialog" aria-modal="true" aria-label="@_activeMessage.Caption">
+                                <div class="msgbox-title">
+                                    <span>@_activeMessage.Caption</span>
+                                    @if (_messageTotalInBatch > 1)
+                                    {
+                                        <span class="msgbox-queue">@($"{_messageIndexInBatch} / {_messageTotalInBatch}")</span>
+                                    }
+                                </div>
+                                <div class="msgbox-body">@_activeMessage.Text</div>
+                                <div class="msgbox-footer">
+                                    <button type="button" class="wf-button" style="width:auto; padding:4px 16px;" @onclick="DismissMessage">OK</button>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                }
+                    }
+                </div>
             </div>
         </section>
     </div>
 </div>
 
 @code {
-    private static readonly FormSpec SpikeForm = new(
-        "Form1 — VB.NET Spike",
-        [
-            new ControlSpec("LogButton", ControlKind.Button, "Log Message"),
-            new ControlSpec("StatusLabel", ControlKind.Label, "Ready")
-        ]);
+    private sealed record WorkbenchLesson(
+        string Id,
+        int WeekNumber,
+        string WeekTitle,
+        string Code,
+        string Title,
+        string Prompt,
+        string Hint,
+        FormSpec Form,
+        string StarterCode);
 
-    private string _code = @"Public Class Form1
-    Private clicks As Integer = 0
+    private static readonly IReadOnlyList<WorkbenchLesson> _lessons =
+    [
+        new(
+            Id: "sandbox-controls",
+            WeekNumber: 2,
+            WeekTitle: "OOP Pillars",
+            Code: "2.0",
+            Title: "WinForms Controls Sandbox",
+            Prompt: "Test all 6 core WinForms controls (TextBox, ComboBox, Button, ListBox, Label, MessageBox) wired to real Roslyn VB.NET.",
+            Hint: "Click AddButton to append your text + greeting style into ItemsListBox, or ClearButton to reset.",
+            Form: new FormSpec(
+                "Form1 — Controls Sandbox",
+                [
+                    new ControlSpec("NameTextBox", ControlKind.TextBox, "", "Enter your name"),
+                    new ControlSpec("GreetingComboBox", ControlKind.ComboBox, "", "", ["Hello", "Mabuhay", "Kumusta"]),
+                    new ControlSpec("AddButton", ControlKind.Button, "Add Greeting"),
+                    new ControlSpec("ItemsListBox", ControlKind.ListBox),
+                    new ControlSpec("StatusLabel", ControlKind.Label, "Ready")
+                ]),
+            StarterCode: @"Public Class Form1
+    Private Sub AddButton_Click(sender As Object, e As EventArgs) Handles AddButton.Click
+        Dim nameText As String = NameTextBox.Text.Trim()
+        If nameText = """" Then
+            MessageBox.Show(""Please enter a name first."", ""KodigoLab"")
+            Return
+        End If
 
-    Private Sub LogButton_Click(sender As Object, e As EventArgs) Handles LogButton.Click
-        clicks += 1
-        StatusLabel.Text = ""Clicked "" & clicks & "" time(s)""
-        MessageBox.Show(""Hello from real Roslyn VB.NET! Click #"" & clicks, ""KodigoLab"")
+        Dim line As String = GreetingComboBox.Text & "", "" & nameText & ""!""
+        ItemsListBox.Items.Add(line)
+        StatusLabel.Text = ""Total greetings: "" & ItemsListBox.Items.Count
+        NameTextBox.Clear()
     End Sub
-End Class";
+End Class")
+    ];
 
-    private bool _isCompiling;
+    private WorkbenchLesson _activeLesson = _lessons[0];
+    private readonly Dictionary<string, string> _drafts = new();
+    private string _code = _lessons[0].StarterCode;
+
+    private bool _monacoReady;
+    private DotNetObjectReference<Home>? _dotNetRef;
+    private bool _isBusy;
+    private bool _hasRunOnce;
+    private bool _briefCollapsed;
+    private bool _showHint;
+    private bool _showControlTags = true;
+    private bool _confirmReset;
+    private string _mobileTab = "code";
+    private string _drawerTab = "compiler";
+    private string? _checkNotice;
+
     private VbRuntimeSession? _session;
     private IReadOnlyList<VbDiagnostic> _diagnostics = [];
     private string? _runtimeError;
     private MessageBoxEntry? _activeMessage;
+    private int _messageIndexInBatch;
+    private int _messageTotalInBatch;
+    private HashSet<string> _pulsedControls = new(StringComparer.OrdinalIgnoreCase);
 
     protected override async Task OnInitializedAsync()
     {
+        _drafts[_activeLesson.Id] = _code;
+        await CompileAndRunAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        _dotNetRef = DotNetObjectReference.Create(this);
+        try
+        {
+            _monacoReady = await JS.InvokeAsync<bool>("kodigoMonaco.create", "monaco-host", _code, _dotNetRef);
+            await SyncMonacoMarkersAsync();
+            StateHasChanged();
+        }
+        catch
+        {
+            _monacoReady = false;
+        }
+    }
+
+    [JSInvokable]
+    public void OnEditorChanged(string value)
+    {
+        _code = value;
+        _drafts[_activeLesson.Id] = value;
+        _confirmReset = false;
+    }
+
+    [JSInvokable]
+    public Task OnRunShortcut() => InvokeAsync(CompileAndRunAsync);
+
+    [JSInvokable]
+    public Task OnCheckShortcut() => InvokeAsync(CheckSolutionAsync);
+
+    private void OnTextareaInput(ChangeEventArgs e)
+    {
+        _code = e.Value?.ToString() ?? string.Empty;
+        _drafts[_activeLesson.Id] = _code;
+        _confirmReset = false;
+    }
+
+    private async Task OnLessonChangedAsync(ChangeEventArgs e)
+    {
+        var nextId = e.Value?.ToString();
+        var next = _lessons.FirstOrDefault(l => l.Id == nextId);
+        if (next is null || next.Id == _activeLesson.Id) return;
+
+        _drafts[_activeLesson.Id] = _code;
+        _activeLesson = next;
+        _code = _drafts.TryGetValue(next.Id, out var saved) ? saved : next.StarterCode;
+        _confirmReset = false;
+        _showHint = false;
+        _checkNotice = null;
+        _pulsedControls.Clear();
+
+        if (_monacoReady)
+        {
+            await JS.InvokeVoidAsync("kodigoMonaco.setValue", "monaco-host", _code);
+        }
+        await CompileAndRunAsync();
+    }
+
+    private async Task HandleResetClickAsync()
+    {
+        if (_code != _activeLesson.StarterCode && !_confirmReset)
+        {
+            _confirmReset = true;
+            return;
+        }
+
+        _confirmReset = false;
+        _code = _activeLesson.StarterCode;
+        _drafts[_activeLesson.Id] = _code;
+        if (_monacoReady)
+        {
+            await JS.InvokeVoidAsync("kodigoMonaco.setValue", "monaco-host", _code);
+        }
         await CompileAndRunAsync();
     }
 
     private async Task CompileAndRunAsync()
     {
-        _isCompiling = true;
+        _isBusy = true;
+        _hasRunOnce = true;
         _runtimeError = null;
         _activeMessage = null;
+        _messageIndexInBatch = 0;
+        _messageTotalInBatch = 0;
+        _confirmReset = false;
+        _pulsedControls.Clear();
         StateHasChanged();
 
         try
         {
             var refs = await MetadataLoader.GetReferencesAsync();
-            var result = VbCompilerService.Compile(_code, SpikeForm, refs);
+            var result = VbCompilerService.Compile(_code, _activeLesson.Form, refs);
             _diagnostics = result.Diagnostics;
+            await SyncMonacoMarkersAsync();
 
             if (!result.Success || result.Assembly is null)
             {
                 _session = null;
+                _drawerTab = "compiler";
                 return;
             }
 
             var (session, err) = VbCompilerService.CreateSession(result.Assembly, () => InvokeAsync(StateHasChanged));
             _session = session;
             _runtimeError = err;
-            PullNextMessage();
+            PullNextMessage(newBatch: true);
         }
         catch (Exception ex)
         {
@@ -141,29 +478,105 @@ End Class";
         }
         finally
         {
-            _isCompiling = false;
+            _isBusy = false;
             StateHasChanged();
         }
     }
 
-    private void OnLogButtonClick()
+    private Task CheckSolutionAsync()
     {
-        if (_session is null) return;
-        _runtimeError = _session.ClickButton("LogButton");
-        PullNextMessage();
+        _drawerTab = "tests";
+        _checkNotice = "Automated lesson grading will be enabled in Part 4.";
+        return CompileAndRunAsync();
     }
 
-    private void PullNextMessage()
+    private async Task SyncMonacoMarkersAsync()
     {
-        if (_activeMessage is null && _session is not null && _session.Context.PendingMessages.Count > 0)
+        if (!_monacoReady) return;
+        var markers = _diagnostics
+            .Where(d => d.FileName == "Form1.vb")
+            .Select(d => new { id = d.Id, message = d.Message, line = d.Line, column = d.Column, severity = d.Severity })
+            .ToArray();
+        await JS.InvokeVoidAsync("kodigoMonaco.setMarkers", "monaco-host", markers);
+    }
+
+    private void OnTextBoxInput(string name, string? value)
+    {
+        if (_session is null) return;
+        _runtimeError = _session.SetText(name, value ?? string.Empty);
+        PullNextMessage(newBatch: true);
+    }
+
+    private void OnButtonClick(string name)
+    {
+        if (_session is null) return;
+        _runtimeError = _session.ClickButton(name);
+        PullNextMessage(newBatch: true);
+    }
+
+    private void OnComboChange(string name, string? indexStr)
+    {
+        if (_session is null || !int.TryParse(indexStr, out var idx)) return;
+        _runtimeError = _session.SelectIndex(name, idx);
+        PullNextMessage(newBatch: true);
+    }
+
+    private void OnListSelect(string name, int index)
+    {
+        if (_session is null) return;
+        _runtimeError = _session.SelectIndex(name, index);
+        PullNextMessage(newBatch: true);
+    }
+
+    private void PullNextMessage(bool newBatch = false)
+    {
+        if (_session is null) return;
+        if (newBatch && _activeMessage is null)
+        {
+            _messageTotalInBatch = _session.Context.PendingMessages.Count;
+            _messageIndexInBatch = 0;
+        }
+        if (_activeMessage is null && _session.Context.PendingMessages.Count > 0)
         {
             _activeMessage = _session.Context.PendingMessages.Dequeue();
+            _messageIndexInBatch++;
         }
     }
 
     private void DismissMessage()
     {
         _activeMessage = null;
-        PullNextMessage();
+        if (_session is not null && _session.Context.PendingMessages.Count > 0)
+        {
+            PullNextMessage();
+        }
+        else
+        {
+            _messageIndexInBatch = 0;
+            _messageTotalInBatch = 0;
+        }
+    }
+
+    private void HandleWorkbenchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape" && _activeMessage is not null)
+        {
+            DismissMessage();
+        }
+    }
+
+    private static string GetForeColorStyle(Control? ctrl)
+    {
+        if (ctrl is null || string.IsNullOrWhiteSpace(ctrl.ForeColor)) return string.Empty;
+        return $"color: {ctrl.ForeColor};";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_monacoReady)
+        {
+            try { await JS.InvokeVoidAsync("kodigoMonaco.dispose", "monaco-host"); } catch { }
+        }
+        _dotNetRef?.Dispose();
     }
 }

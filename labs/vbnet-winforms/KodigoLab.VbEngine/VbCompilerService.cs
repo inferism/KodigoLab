@@ -45,6 +45,64 @@ public sealed class VbRuntimeSession
         return ExecuteGuarded(() => button.PerformClick(), maxLoopSteps);
     }
 
+    public string? SetText(string controlName, string value, int maxLoopSteps = 50_000)
+    {
+        var ctrl = GetControl<Control>(controlName);
+        if (ctrl is null) return $"Control '{controlName}' not found.";
+
+        return ExecuteGuarded(() => ctrl.Text = value ?? string.Empty, maxLoopSteps);
+    }
+
+    public string? SelectItem(string controlName, string itemText, int maxLoopSteps = 50_000)
+    {
+        var ctrl = GetControl<Control>(controlName);
+        if (ctrl is null) return $"Control '{controlName}' not found.";
+
+        return ExecuteGuarded(() =>
+        {
+            switch (ctrl)
+            {
+                case ComboBox combo:
+                    combo.Text = itemText ?? string.Empty;
+                    break;
+                case ListBox list:
+                    for (var i = 0; i < list.Items.Count; i++)
+                    {
+                        if (string.Equals(list.Items[i]?.ToString(), itemText, StringComparison.OrdinalIgnoreCase))
+                        {
+                            list.SelectedIndex = i;
+                            return;
+                        }
+                    }
+                    list.SelectedIndex = -1;
+                    break;
+                default:
+                    throw new InvalidOperationException($"Control '{controlName}' does not support item selection.");
+            }
+        }, maxLoopSteps);
+    }
+
+    public string? SelectIndex(string controlName, int index, int maxLoopSteps = 50_000)
+    {
+        var ctrl = GetControl<Control>(controlName);
+        if (ctrl is null) return $"Control '{controlName}' not found.";
+
+        return ExecuteGuarded(() =>
+        {
+            switch (ctrl)
+            {
+                case ComboBox combo:
+                    combo.SelectedIndex = index;
+                    break;
+                case ListBox list:
+                    list.SelectedIndex = index;
+                    break;
+                default:
+                    throw new InvalidOperationException($"Control '{controlName}' does not support index selection.");
+            }
+        }, maxLoopSteps);
+    }
+
     public string? ExecuteGuarded(Action action, int maxLoopSteps = 50_000)
     {
         try

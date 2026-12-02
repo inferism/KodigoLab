@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
 
@@ -81,8 +82,9 @@ namespace System.Windows.Forms
             get => _text;
             set
             {
-                if (_text == value) return;
-                _text = value ?? string.Empty;
+                var next = value ?? string.Empty;
+                if (_text == next) return;
+                _text = next;
                 KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
             }
         }
@@ -114,8 +116,9 @@ namespace System.Windows.Forms
             get => _foreColor;
             set
             {
-                if (_foreColor == value) return;
-                _foreColor = value ?? string.Empty;
+                var next = value ?? string.Empty;
+                if (_foreColor == next) return;
+                _foreColor = next;
                 KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
             }
         }
@@ -132,6 +135,181 @@ namespace System.Windows.Forms
             if (!Enabled) return;
             Click?.Invoke(this, EventArgs.Empty);
             KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
+        }
+    }
+
+    public class TextBox : Control
+    {
+        public string PlaceholderText { get; set; } = string.Empty;
+        public event EventHandler? TextChanged;
+
+        public override string Text
+        {
+            get => base.Text;
+            set
+            {
+                var next = value ?? string.Empty;
+                if (base.Text == next) return;
+                base.Text = next;
+                TextChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        public void Clear() => Text = string.Empty;
+    }
+
+    public sealed class ObjectCollection : IEnumerable<object>
+    {
+        private readonly List<object> _items = new();
+        private readonly Action? _onCleared;
+
+        internal ObjectCollection(Action? onCleared = null)
+        {
+            _onCleared = onCleared;
+        }
+
+        public int Count => _items.Count;
+
+        public object this[int index]
+        {
+            get => _items[index];
+            set
+            {
+                _items[index] = value;
+                KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
+            }
+        }
+
+        public int Add(object item)
+        {
+            _items.Add(item ?? string.Empty);
+            KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
+            return _items.Count - 1;
+        }
+
+        public void AddRange(object[] items)
+        {
+            if (items is null) return;
+            foreach (var item in items)
+            {
+                _items.Add(item ?? string.Empty);
+            }
+            KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
+        }
+
+        public void Clear()
+        {
+            _items.Clear();
+            _onCleared?.Invoke();
+            KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
+        }
+
+        public void Remove(object item)
+        {
+            if (_items.Remove(item))
+            {
+                KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
+            }
+        }
+
+        public void RemoveAt(int index)
+        {
+            if (index >= 0 && index < _items.Count)
+            {
+                _items.RemoveAt(index);
+                KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
+            }
+        }
+
+        public bool Contains(object item) => _items.Contains(item);
+
+        public int IndexOf(object item) => _items.IndexOf(item);
+
+        public IEnumerator<object> GetEnumerator() => _items.GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => _items.GetEnumerator();
+    }
+
+    public class ListBox : Control
+    {
+        private int _selectedIndex = -1;
+
+        public ObjectCollection Items { get; }
+        public event EventHandler? SelectedIndexChanged;
+
+        public ListBox()
+        {
+            Items = new ObjectCollection(() => _selectedIndex = -1);
+        }
+
+        public int SelectedIndex
+        {
+            get => _selectedIndex;
+            set
+            {
+                var clamped = (value >= 0 && value < Items.Count) ? value : -1;
+                if (_selectedIndex == clamped) return;
+                _selectedIndex = clamped;
+                SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+                KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
+            }
+        }
+
+        public object? SelectedItem
+        {
+            get => (_selectedIndex >= 0 && _selectedIndex < Items.Count) ? Items[_selectedIndex] : null;
+            set => SelectedIndex = value is null ? -1 : Items.IndexOf(value);
+        }
+    }
+
+    public class ComboBox : Control
+    {
+        private int _selectedIndex = -1;
+
+        public ObjectCollection Items { get; }
+        public event EventHandler? SelectedIndexChanged;
+
+        public ComboBox()
+        {
+            Items = new ObjectCollection(() => _selectedIndex = -1);
+        }
+
+        public int SelectedIndex
+        {
+            get => _selectedIndex;
+            set
+            {
+                var clamped = (value >= 0 && value < Items.Count) ? value : -1;
+                if (_selectedIndex == clamped) return;
+                _selectedIndex = clamped;
+                SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+                KodigoLab.VbEngine.WinFormsRuntimeContext.Current?.NotifyChanged();
+            }
+        }
+
+        public object? SelectedItem
+        {
+            get => (_selectedIndex >= 0 && _selectedIndex < Items.Count) ? Items[_selectedIndex] : null;
+            set => SelectedIndex = value is null ? -1 : Items.IndexOf(value);
+        }
+
+        public override string Text
+        {
+            get => SelectedItem?.ToString() ?? base.Text;
+            set
+            {
+                var target = value ?? string.Empty;
+                for (var i = 0; i < Items.Count; i++)
+                {
+                    if (string.Equals(Items[i]?.ToString(), target, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SelectedIndex = i;
+                        return;
+                    }
+                }
+                _selectedIndex = -1;
+                base.Text = target;
+            }
         }
     }
 

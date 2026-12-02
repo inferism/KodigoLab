@@ -319,57 +319,7 @@
 </div>
 
 @code {
-    private static readonly IReadOnlyList<LessonDefinition> _lessons =
-    [
-        new(
-            Id: "sandbox-controls",
-            WeekNumber: 2,
-            WeekTitle: "OOP Pillars",
-            Code: "2.0",
-            Topic: "Sandbox",
-            Title: "WinForms Controls Sandbox",
-            Prompt: "Test all 6 core WinForms controls (TextBox, ComboBox, Button, ListBox, Label, MessageBox) wired to real Roslyn VB.NET.",
-            Hint: "Click AddButton to append your greeting into ItemsListBox.",
-            Form: new FormSpec(
-                "Form1 — Controls Sandbox",
-                [
-                    new ControlSpec("NameTextBox", ControlKind.TextBox, "", "Enter your name"),
-                    new ControlSpec("GreetingComboBox", ControlKind.ComboBox, "", "", ["Hello", "Mabuhay", "Kumusta"]),
-                    new ControlSpec("AddButton", ControlKind.Button, "Add Greeting"),
-                    new ControlSpec("ItemsListBox", ControlKind.ListBox),
-                    new ControlSpec("StatusLabel", ControlKind.Label, "Ready")
-                ]),
-            StarterCode: @"Public Class Form1
-    Private Sub AddButton_Click(sender As Object, e As EventArgs) Handles AddButton.Click
-        Dim nameText As String = NameTextBox.Text.Trim()
-        If nameText = """" Then
-            MessageBox.Show(""Please enter a name first."", ""KodigoLab"")
-            Return
-        End If
-
-        Dim line As String = GreetingComboBox.Text & "", "" & nameText & ""!""
-        ItemsListBox.Items.Add(line)
-        StatusLabel.Text = ""Total greetings: "" & ItemsListBox.Items.Count
-        NameTextBox.Clear()
-    End Sub
-End Class",
-            BehaviorTests:
-            [
-                new BehaviorTestCase(
-                    "Adds selected greeting to ListBox",
-                    [
-                        new TestStep(TestStepKind.SetText, "NameTextBox", "Ada"),
-                        new TestStep(TestStepKind.SelectItem, "GreetingComboBox", "Mabuhay"),
-                        new TestStep(TestStepKind.Click, "AddButton")
-                    ],
-                    [
-                        new BehaviorAssertion(AssertionKind.ListBoxCountEquals, "ItemsListBox", "1", "ItemsListBox should have 1 entry"),
-                        new BehaviorAssertion(AssertionKind.ListBoxItemContains, "ItemsListBox", "Mabuhay, Ada", "ListBox item should contain greeting and name"),
-                        new BehaviorAssertion(AssertionKind.ControlTextContains, "StatusLabel", "1", "StatusLabel should show count 1")
-                    ])
-            ],
-            StructureRules: [])
-    ];
+    private static readonly IReadOnlyList<LessonDefinition> _lessons = LessonCatalog.All;
 
     private LessonDefinition _activeLesson = _lessons[0];
     private readonly Dictionary<string, string> _drafts = new();

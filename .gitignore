@@ -1,0 +1,19 @@
+# Planning & design docs (local only; README.md stays tracked)
+ARCHITECTURE.md
+DESIGN.md
+TASKS.md
+PRODUCT.md
+.impeccable/
+
+# Generated equipment build (compiled from labs/vbnet-winforms/ during build)
+hub/public/labs/vbnet-winforms/
+
+# Build & tool artifacts
+node_modules/
+dist/
+bin/
+obj/
+.vs/
+.vscode/
+.DS_Store
+Thumbs.db

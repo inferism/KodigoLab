@@ -36,7 +36,7 @@
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <polygon points="6 3 20 12 6 21 6 3" />
                 </svg>
-                <span>@(_isBusy ? "Compiling..." : "Run")</span>
+                <span>@(_isBusy ? "Working..." : "Run")</span>
             </button>
             <button type="button" class="btn-check" @onclick="CheckSolutionAsync" disabled="@_isBusy" title="Check solution (Ctrl+Shift+Enter)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -98,14 +98,29 @@
             <div class="drawer">
                 <div class="drawer-tabs">
                     <div class="tab-group" role="tablist">
-                        <button type="button" role="tab" aria-selected="@(_drawerTab == "compiler")" class="drawer-tab @(_drawerTab == "compiler" ? "active" : "")" @onclick='() => _drawerTab = "compiler"'>
-                            Compiler Output
-                        </button>
                         <button type="button" role="tab" aria-selected="@(_drawerTab == "tests")" class="drawer-tab @(_drawerTab == "tests" ? "active" : "")" @onclick='() => _drawerTab = "tests"'>
                             Tests
                         </button>
+                        <button type="button" role="tab" aria-selected="@(_drawerTab == "compiler")" class="drawer-tab @(_drawerTab == "compiler" ? "active" : "")" @onclick='() => _drawerTab = "compiler"'>
+                            Compiler Output
+                        </button>
                     </div>
-                    @if (_hasRunOnce)
+                    @if (_drawerTab == "tests" && _lastReport is not null)
+                    {
+                        if (!_lastReport.Compiled)
+                        {
+                            <span class="drawer-summary fail">Compile failed</span>
+                        }
+                        else
+                        {
+                            var passedCount = _lastReport.Checks.Count(c => c.Passed);
+                            var totalCount = _lastReport.Checks.Count;
+                            <span class="drawer-summary @(_lastReport.AllPassed ? "pass" : "fail")">
+                                @($"{passedCount} / {totalCount} PASS")
+                            </span>
+                        }
+                    }
+                    else if (_hasRunOnce)
                     {
                         var errCount = _diagnostics.Count(d => d.Severity == "Error");
                         if (!string.IsNullOrEmpty(_runtimeError) || errCount > 0)
@@ -144,13 +159,29 @@
                     }
                     else
                     {
-                        @if (string.IsNullOrEmpty(_checkNotice))
+                        @if (_lastReport is null)
                         {
-                            <div class="diag-muted">Click Check Solution (Ctrl+Shift+Enter) to run automated behavior and OOP checks.</div>
+                            <div class="diag-muted">Click Check Solution (Ctrl+Shift+Enter) to run behavior and OOP structure tests.</div>
+                        }
+                        else if (!_lastReport.Compiled)
+                        {
+                            @foreach (var d in _lastReport.Diagnostics.Where(d => d.Severity == "Error"))
+                            {
+                                <div class="diag-err">@d.Id (Line @d.Line, Col @d.Column): @d.Message</div>
+                            }
                         }
                         else
                         {
-                            <div class="diag-muted">@_checkNotice</div>
+                            @foreach (var check in _lastReport.Checks)
+                            {
+                                <div class="check-row">
+                                    <span class="check-badge @(check.Passed ? "pass" : "fail")">@(check.Passed ? "PASS" : "FAIL")</span>
+                                    <div>
+                                        <div class="check-title">@($"{check.Layer}: {check.Name}")</div>
+                                        <div class="check-detail">@check.Detail</div>
+                                    </div>
+                                </div>
+                            }
                         }
                     }
                 </div>
@@ -288,27 +319,17 @@
 </div>
 
 @code {
-    private sealed record WorkbenchLesson(
-        string Id,
-        int WeekNumber,
-        string WeekTitle,
-        string Code,
-        string Title,
-        string Prompt,
-        string Hint,
-        FormSpec Form,
-        string StarterCode);
-
-    private static readonly IReadOnlyList<WorkbenchLesson> _lessons =
+    private static readonly IReadOnlyList<LessonDefinition> _lessons =
     [
         new(
             Id: "sandbox-controls",
             WeekNumber: 2,
             WeekTitle: "OOP Pillars",
             Code: "2.0",
+            Topic: "Sandbox",
             Title: "WinForms Controls Sandbox",
             Prompt: "Test all 6 core WinForms controls (TextBox, ComboBox, Button, ListBox, Label, MessageBox) wired to real Roslyn VB.NET.",
-            Hint: "Click AddButton to append your text + greeting style into ItemsListBox, or ClearButton to reset.",
+            Hint: "Click AddButton to append your greeting into ItemsListBox.",
             Form: new FormSpec(
                 "Form1 — Controls Sandbox",
                 [
@@ -331,10 +352,26 @@
         StatusLabel.Text = ""Total greetings: "" & ItemsListBox.Items.Count
         NameTextBox.Clear()
     End Sub
-End Class")
+End Class",
+            BehaviorTests:
+            [
+                new BehaviorTestCase(
+                    "Adds selected greeting to ListBox",
+                    [
+                        new TestStep(TestStepKind.SetText, "NameTextBox", "Ada"),
+                        new TestStep(TestStepKind.SelectItem, "GreetingComboBox", "Mabuhay"),
+                        new TestStep(TestStepKind.Click, "AddButton")
+                    ],
+                    [
+                        new BehaviorAssertion(AssertionKind.ListBoxCountEquals, "ItemsListBox", "1", "ItemsListBox should have 1 entry"),
+                        new BehaviorAssertion(AssertionKind.ListBoxItemContains, "ItemsListBox", "Mabuhay, Ada", "ListBox item should contain greeting and name"),
+                        new BehaviorAssertion(AssertionKind.ControlTextContains, "StatusLabel", "1", "StatusLabel should show count 1")
+                    ])
+            ],
+            StructureRules: [])
     ];
 
-    private WorkbenchLesson _activeLesson = _lessons[0];
+    private LessonDefinition _activeLesson = _lessons[0];
     private readonly Dictionary<string, string> _drafts = new();
     private string _code = _lessons[0].StarterCode;
 
@@ -348,11 +385,11 @@ End Class")
     private bool _confirmReset;
     private string _mobileTab = "code";
     private string _drawerTab = "compiler";
-    private string? _checkNotice;
 
     private VbRuntimeSession? _session;
     private IReadOnlyList<VbDiagnostic> _diagnostics = [];
     private string? _runtimeError;
+    private GradeReport? _lastReport;
     private MessageBoxEntry? _activeMessage;
     private int _messageIndexInBatch;
     private int _messageTotalInBatch;
@@ -413,7 +450,7 @@ End Class")
         _code = _drafts.TryGetValue(next.Id, out var saved) ? saved : next.StarterCode;
         _confirmReset = false;
         _showHint = false;
-        _checkNotice = null;
+        _lastReport = null;
         _pulsedControls.Clear();
 
         if (_monacoReady)
@@ -434,6 +471,7 @@ End Class")
         _confirmReset = false;
         _code = _activeLesson.StarterCode;
         _drafts[_activeLesson.Id] = _code;
+        _lastReport = null;
         if (_monacoReady)
         {
             await JS.InvokeVoidAsync("kodigoMonaco.setValue", "monaco-host", _code);
@@ -483,11 +521,39 @@ End Class")
         }
     }
 
-    private Task CheckSolutionAsync()
+    private async Task CheckSolutionAsync()
     {
+        _isBusy = true;
+        _hasRunOnce = true;
+        _runtimeError = null;
+        _confirmReset = false;
         _drawerTab = "tests";
-        _checkNotice = "Automated lesson grading will be enabled in Part 4.";
-        return CompileAndRunAsync();
+        _pulsedControls.Clear();
+        StateHasChanged();
+
+        try
+        {
+            var refs = await MetadataLoader.GetReferencesAsync();
+            var report = GraderService.Grade(_activeLesson, _code, refs);
+            _lastReport = report;
+            _diagnostics = report.Diagnostics;
+            await SyncMonacoMarkersAsync();
+
+            if (report.AllPassed)
+            {
+                _pulsedControls = new HashSet<string>(report.ExercisedControls, StringComparer.OrdinalIgnoreCase);
+            }
+        }
+        catch (Exception ex)
+        {
+            _runtimeError = ex.Message;
+            _drawerTab = "compiler";
+        }
+        finally
+        {
+            _isBusy = false;
+            StateHasChanged();
+        }
     }
 
     private async Task SyncMonacoMarkersAsync()

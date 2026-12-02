@@ -302,7 +302,7 @@ input, textarea {
 /* Split Workspace */
 .split {
   display: grid;
-  grid-template-columns: 55% 45%;
+  grid-template-columns: var(--split-left, 55%) 6px minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
@@ -310,9 +310,35 @@ input, textarea {
 .left-pane {
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--border-hairline);
   background: var(--bg-surface);
   min-height: 0;
+  min-width: 0;
+}
+
+.resize-handle-v {
+  background: var(--border-hairline);
+  cursor: col-resize;
+  touch-action: none;
+  transition: background-color 120ms ease-out;
+}
+
+.resize-handle-v:hover,
+.resize-handle-v.dragging {
+  background: var(--accent-tag);
+}
+
+.resize-handle-h {
+  height: 6px;
+  background: var(--border-hairline);
+  cursor: row-resize;
+  touch-action: none;
+  flex-shrink: 0;
+  transition: background-color 120ms ease-out;
+}
+
+.resize-handle-h:hover,
+.resize-handle-h.dragging {
+  background: var(--accent-tag);
 }
 
 /* Collapsible Lesson Brief */
@@ -445,11 +471,10 @@ input, textarea {
 
 /* Diagnostics & Tests Drawer */
 .drawer {
-  border-top: 1px solid var(--border-hairline);
   background: var(--bg-surface);
   display: flex;
   flex-direction: column;
-  height: 195px;
+  height: var(--drawer-height, 195px);
   flex-shrink: 0;
 }
 
@@ -830,12 +855,12 @@ input, textarea {
   .split {
     grid-template-columns: 1fr;
   }
+  .resize-handle-v {
+    display: none;
+  }
   .left-pane.mobile-hidden,
   .right-pane.mobile-hidden {
     display: none;
-  }
-  .left-pane {
-    border-right: none;
   }
 }
 

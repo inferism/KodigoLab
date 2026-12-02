@@ -155,4 +155,59 @@
       instances.delete(elementId);
     }
   };
+
+  window.kodigoResize = {
+    init(splitId, vHandleId, hHandleId, leftPaneId) {
+      const split = document.getElementById(splitId);
+      const vHandle = document.getElementById(vHandleId);
+      const hHandle = document.getElementById(hHandleId);
+      const leftPane = document.getElementById(leftPaneId);
+
+      if (split && vHandle && !vHandle.dataset.bound) {
+        vHandle.dataset.bound = '1';
+        vHandle.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          vHandle.setPointerCapture(e.pointerId);
+          vHandle.classList.add('dragging');
+          const onMove = (ev) => {
+            const rect = split.getBoundingClientRect();
+            const pct = ((ev.clientX - rect.left) / rect.width) * 100;
+            const clamped = Math.min(75, Math.max(30, pct));
+            split.style.setProperty('--split-left', clamped.toFixed(2) + '%');
+          };
+          const onUp = () => {
+            vHandle.classList.remove('dragging');
+            vHandle.removeEventListener('pointermove', onMove);
+            vHandle.removeEventListener('pointerup', onUp);
+          };
+          vHandle.addEventListener('pointermove', onMove);
+          vHandle.addEventListener('pointerup', onUp);
+        });
+        vHandle.addEventListener('dblclick', () => split.style.removeProperty('--split-left'));
+      }
+
+      if (leftPane && hHandle && !hHandle.dataset.bound) {
+        hHandle.dataset.bound = '1';
+        hHandle.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          hHandle.setPointerCapture(e.pointerId);
+          hHandle.classList.add('dragging');
+          const onMove = (ev) => {
+            const rect = leftPane.getBoundingClientRect();
+            const height = rect.bottom - ev.clientY;
+            const clamped = Math.min(Math.max(110, height), Math.max(160, rect.height - 160));
+            leftPane.style.setProperty('--drawer-height', Math.round(clamped) + 'px');
+          };
+          const onUp = () => {
+            hHandle.classList.remove('dragging');
+            hHandle.removeEventListener('pointermove', onMove);
+            hHandle.removeEventListener('pointerup', onUp);
+          };
+          hHandle.addEventListener('pointermove', onMove);
+          hHandle.addEventListener('pointerup', onUp);
+        });
+        hHandle.addEventListener('dblclick', () => leftPane.style.removeProperty('--drawer-height'));
+      }
+    }
+  };
 })();

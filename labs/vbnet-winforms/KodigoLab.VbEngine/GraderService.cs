@@ -53,7 +53,8 @@ public static class GraderService
             AllPassed: allPassed,
             Diagnostics: compile.Diagnostics,
             Checks: checks,
-            ExercisedControls: exercisedControls);
+            ExercisedControls: exercisedControls,
+            Assembly: compile.Assembly);
     }
 
     private static GradeCheckResult RunBehaviorTest(

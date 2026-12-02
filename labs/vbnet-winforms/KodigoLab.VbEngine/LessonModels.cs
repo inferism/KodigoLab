@@ -74,4 +74,5 @@ public sealed record GradeReport(
     bool AllPassed,
     IReadOnlyList<VbDiagnostic> Diagnostics,
     IReadOnlyList<GradeCheckResult> Checks,
-    IReadOnlySet<string> ExercisedControls);
+    IReadOnlySet<string> ExercisedControls,
+    System.Reflection.Assembly? Assembly = null);

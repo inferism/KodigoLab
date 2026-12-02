@@ -210,4 +210,47 @@
       }
     }
   };
+
+  window.kodigoDesigner = {
+    startDrag(canvasId, itemId, controlName, dotNetRef, pointerId, startClientX, startClientY) {
+      const canvas = document.getElementById(canvasId);
+      const item = document.getElementById(itemId);
+      if (!canvas || !item) return;
+
+      const canvasRect = canvas.getBoundingClientRect();
+      const origLeft = parseFloat(item.style.left) || 0;
+      const origTop = parseFloat(item.style.top) || 0;
+      const maxX = Math.max(0, canvasRect.width - item.offsetWidth - 8);
+      const maxY = Math.max(0, canvasRect.height - item.offsetHeight - 8);
+
+      item.classList.add('designer-dragging');
+      try { item.setPointerCapture(pointerId); } catch {}
+
+      let finalX = origLeft;
+      let finalY = origTop;
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startClientX;
+        const dy = ev.clientY - startClientY;
+        const rawX = Math.min(maxX, Math.max(8, origLeft + dx));
+        const rawY = Math.min(maxY, Math.max(8, origTop + dy));
+        finalX = Math.round(rawX / 8) * 8;
+        finalY = Math.round(rawY / 8) * 8;
+        item.style.left = finalX + 'px';
+        item.style.top = finalY + 'px';
+      };
+
+      const onUp = () => {
+        item.classList.remove('designer-dragging');
+        item.removeEventListener('pointermove', onMove);
+        item.removeEventListener('pointerup', onUp);
+        item.removeEventListener('pointercancel', onUp);
+        dotNetRef.invokeMethodAsync('OnControlMoved', controlName, finalX, finalY);
+      };
+
+      item.addEventListener('pointermove', onMove);
+      item.addEventListener('pointerup', onUp);
+      item.addEventListener('pointercancel', onUp);
+    }
+  };
 })();

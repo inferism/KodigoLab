@@ -194,111 +194,144 @@
 
         <section class="right-pane @(_mobileTab != "form" ? "mobile-hidden" : "")">
             <div class="bench-toolbar">
-                <span class="bench-label">Live WinForms Bench</span>
-                <label class="toggle-label">
-                    <input type="checkbox" @bind="_showControlTags" />
-                    <span>Control Names</span>
-                </label>
+                <div class="bench-toolbar-left">
+                    <div class="mode-switch" role="group" aria-label="Form layout mode">
+                        <button type="button" class="mode-btn @(!_isCustomForm ? "active" : "")" @onclick="() => SetCustomFormMode(false)">Pre-made</button>
+                        <button type="button" class="mode-btn @(_isCustomForm ? "active" : "")" @onclick="() => SetCustomFormMode(true)">Custom Form</button>
+                    </div>
+                    @if (_isCustomForm)
+                    {
+                        <div class="mode-switch" role="group" aria-label="Custom form sub-mode">
+                            <button type="button" class="mode-btn @(_isDesigning ? "active" : "")" @onclick="() => _isDesigning = true">Design</button>
+                            <button type="button" class="mode-btn @(!_isDesigning ? "active" : "")" @onclick="() => _isDesigning = false">Live</button>
+                        </div>
+                    }
+                </div>
+                <div class="bench-toolbar-right">
+                    <label class="toggle-label">
+                        <input type="checkbox" @bind="_showControlTags" />
+                        <span>Control Names</span>
+                    </label>
+                </div>
             </div>
 
+            @if (_isCustomForm && _isDesigning)
+            {
+                var placed = GetCurrentPlacements();
+                <div class="toolbox" aria-label="Control Budget Toolbox">
+                    <div class="toolbox-head">
+                        <span class="toolbox-title">Control Budget · @placed.Count / @_activeLesson.Form.Controls.Count placed</span>
+                        <div class="toolbox-actions">
+                            <button type="button" class="link-btn" @onclick="AutoPlaceRemaining">Auto-Place All</button>
+                            <button type="button" class="link-btn" @onclick="ClearCustomForm">Clear</button>
+                        </div>
+                    </div>
+                    <div class="toolbox-actions">
+                        @foreach (var kindGroup in _activeLesson.Form.Controls.GroupBy(c => c.Kind))
+                        {
+                            var kind = kindGroup.Key;
+                            var totalForKind = kindGroup.Count();
+                            var placedForKind = placed.Count(p => p.Spec.Kind == kind);
+                            var remaining = totalForKind - placedForKind;
+                            <button type="button"
+                                    class="toolbox-btn"
+                                    disabled="@(remaining <= 0)"
+                                    @onclick="() => PlaceNextControlOfKind(kind)">
+                                <span>+ @kind</span>
+                                <span class="budget-pill">@($"{remaining}/{totalForKind}")</span>
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+
             <div class="form-stage">
-                <div class="wf-window">
+                <div class="wf-window @(_isCustomForm ? "custom-window" : "")">
                     <div class="wf-titlebar">
                         <span>@(_session?.Form.Text ?? _activeLesson.Form.Title)</span>
                         <span class="wf-chrome" aria-hidden="true"><span>—</span><span>□</span><span>×</span></span>
                     </div>
 
-                    <div class="wf-body" @key="_sessionVersion">
-                        @foreach (var spec in _activeLesson.Form.Controls)
-                        {
-                            var liveControl = _session?.GetControl<Control>(spec.Name);
-                            if (liveControl is not null && !liveControl.Visible)
+                    @if (!_isCustomForm)
+                    {
+                        <div class="wf-body" @key="_sessionVersion">
+                            @foreach (var spec in _activeLesson.Form.Controls)
                             {
-                                continue;
+                                var liveControl = _session?.GetControl<Control>(spec.Name);
+                                if (liveControl is not null && !liveControl.Visible)
+                                {
+                                    continue;
+                                }
+                                var isPulsed = _pulsedControls.Contains(spec.Name);
+
+                                <div class="wf-control-slot">
+                                    @if (_showControlTags)
+                                    {
+                                        <div class="ctrl-tag @(isPulsed ? "tag-pulse" : "")">@($"{spec.Name} : {spec.Kind}")</div>
+                                    }
+                                    @RenderControlWidget(spec, liveControl, designPreview: false)
+                                </div>
                             }
-                            var isPulsed = _pulsedControls.Contains(spec.Name);
-
-                            <div class="wf-control-slot">
-                                @if (_showControlTags)
+                        </div>
+                    }
+                    else
+                    {
+                        var placed = GetCurrentPlacements();
+                        <div id="custom-form-canvas" class="wf-canvas @(_isDesigning ? "design-grid" : "")" @key="_sessionVersion">
+                            @if (placed.Count == 0)
+                            {
+                                <div class="wf-canvas-empty">
+                                    <strong>Empty Form1 Canvas</strong>
+                                    <span>Click a control in the Control Budget above to place it (or click Auto-Place All).</span>
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var item in placed)
                                 {
-                                    <div class="ctrl-tag @(isPulsed ? "tag-pulse" : "")">@($"{spec.Name} : {spec.Kind}")</div>
+                                    var spec = item.Spec;
+                                    var liveControl = _session?.GetControl<Control>(spec.Name);
+                                    if (!_isDesigning && liveControl is not null && !liveControl.Visible)
+                                    {
+                                        continue;
+                                    }
+                                    var isPulsed = _pulsedControls.Contains(spec.Name);
+                                    var itemId = $"placed-{spec.Name}";
+
+                                    <div id="@itemId"
+                                         class="wf-placed @(_isDesigning ? "design-item" : "") @(_isDesigning && !spec.InitialVisible ? "initially-hidden" : "")"
+                                         style="@($"left:{item.X}px; top:{item.Y}px;")"
+                                         @onpointerdown="e => OnDesignPointerDownAsync(e, itemId, spec.Name)">
+                                        @if (_isDesigning)
+                                        {
+                                            <div class="wf-placed-head">
+                                                <span class="ctrl-tag" style="margin-bottom:0;">
+                                                    @spec.Name
+                                                    @if (!spec.InitialVisible)
+                                                    {
+                                                        <span class="hidden-chip">(hidden)</span>
+                                                    }
+                                                </span>
+                                                <button type="button"
+                                                        class="wf-remove-btn"
+                                                        title="Remove control back to toolbox"
+                                                        @onpointerdown:stopPropagation="true"
+                                                        @onclick="() => RemovePlacedControl(spec.Name)">×</button>
+                                            </div>
+                                        }
+                                        else if (_showControlTags)
+                                        {
+                                            <div class="ctrl-tag @(isPulsed ? "tag-pulse" : "")">@($"{spec.Name} : {spec.Kind}")</div>
+                                        }
+
+                                        @RenderControlWidget(spec, liveControl, designPreview: _isDesigning)
+                                    </div>
                                 }
+                            }
+                        </div>
+                    }
 
-                                @switch (spec.Kind)
-                                {
-                                    case ControlKind.Label:
-                                        <div class="wf-label" style="@GetForeColorStyle(liveControl)">@(liveControl?.Text ?? spec.Text)</div>
-                                        break;
-
-                                    case ControlKind.TextBox:
-                                        var tb = liveControl as TextBox;
-                                        <input type="text"
-                                               class="wf-textbox"
-                                               value="@(tb?.Text ?? spec.Text)"
-                                               placeholder="@(tb?.PlaceholderText ?? spec.Placeholder)"
-                                               disabled="@(tb is not null && !tb.Enabled)"
-                                               @oninput="e => OnTextBoxInput(spec.Name, e.Value?.ToString())" />
-                                        break;
-
-                                    case ControlKind.Button:
-                                        var btn = liveControl as Button;
-                                        <button type="button"
-                                                class="wf-button"
-                                                disabled="@(_session is null || (btn is not null && !btn.Enabled))"
-                                                @onclick="() => OnButtonClick(spec.Name)">
-                                            @(btn?.Text ?? spec.Text)
-                                        </button>
-                                        break;
-
-                                    case ControlKind.ComboBox:
-                                        var combo = liveControl as ComboBox;
-                                        var comboItems = combo is not null
-                                            ? combo.Items.Select(x => x?.ToString() ?? string.Empty).ToList()
-                                            : (spec.InitialItems?.ToList() ?? []);
-                                        <select class="wf-combo"
-                                                disabled="@(_session is null || (combo is not null && !combo.Enabled))"
-                                                value="@(combo?.SelectedIndex ?? (comboItems.Count > 0 ? 0 : -1))"
-                                                @onchange="e => OnComboChange(spec.Name, e.Value?.ToString())">
-                                            @for (var i = 0; i < comboItems.Count; i++)
-                                            {
-                                                <option value="@i">@comboItems[i]</option>
-                                            }
-                                        </select>
-                                        break;
-
-                                    case ControlKind.ListBox:
-                                        var list = liveControl as ListBox;
-                                        var listItems = list is not null
-                                            ? list.Items.Select(x => x?.ToString() ?? string.Empty).ToList()
-                                            : (spec.InitialItems?.ToList() ?? []);
-                                        var selectedIdx = list?.SelectedIndex ?? -1;
-                                        <div class="wf-listbox" role="listbox" aria-label="@spec.Name">
-                                            @if (listItems.Count == 0)
-                                            {
-                                                <div class="wf-listbox-empty">(empty)</div>
-                                            }
-                                            else
-                                            {
-                                                @for (var i = 0; i < listItems.Count; i++)
-                                                {
-                                                    var idx = i;
-                                                    <button type="button"
-                                                            role="option"
-                                                            aria-selected="@(selectedIdx == idx)"
-                                                            class="wf-listbox-item @(selectedIdx == idx ? "selected" : "")"
-                                                            @onclick="() => OnListSelect(spec.Name, idx)">
-                                                        @listItems[idx]
-                                                    </button>
-                                                }
-                                            }
-                                        </div>
-                                        break;
-                                }
-                            </div>
-                        }
-                    </div>
-
-                    @if (_activeMessage is not null)
+                    @if (_activeMessage is not null && (!_isCustomForm || !_isDesigning))
                     {
                         <div class="msgbox-backdrop">
                             <div class="msgbox" role="dialog" aria-modal="true" aria-label="@_activeMessage.Caption">
@@ -328,6 +361,17 @@
     private LessonDefinition _activeLesson = _lessons[0];
     private readonly Dictionary<string, string> _drafts = new();
     private string _code = _lessons[0].StarterCode;
+
+    private sealed class PlacedControl(ControlSpec spec, int x, int y)
+    {
+        public ControlSpec Spec { get; } = spec;
+        public int X { get; set; } = x;
+        public int Y { get; set; } = y;
+    }
+
+    private readonly Dictionary<string, List<PlacedControl>> _customLayouts = new();
+    private bool _isCustomForm;
+    private bool _isDesigning = true;
 
     private bool _monacoReady;
     private DotNetObjectReference<Home>? _dotNetRef;
@@ -437,6 +481,9 @@
 
     private async Task CompileAndRunAsync()
     {
+        if (!ValidateCustomBudgetPlaced()) return;
+        if (_isCustomForm) _isDesigning = false;
+
         _isBusy = true;
         _hasRunOnce = true;
         _runtimeError = null;
@@ -480,6 +527,8 @@
 
     private async Task CheckSolutionAsync()
     {
+        if (!ValidateCustomBudgetPlaced()) return;
+
         _isBusy = true;
         _hasRunOnce = true;
         _runtimeError = null;
@@ -596,6 +645,171 @@
         {
             DismissMessage();
         }
+    }
+
+    private RenderFragment RenderControlWidget(ControlSpec spec, Control? liveControl, bool designPreview) => __builder =>
+    {
+        @switch (spec.Kind)
+        {
+            case ControlKind.Label:
+                <div class="wf-label" style="@GetForeColorStyle(liveControl)">@(liveControl?.Text ?? spec.Text)</div>
+                break;
+
+            case ControlKind.TextBox:
+                var tb = liveControl as TextBox;
+                <input type="text"
+                       class="wf-textbox"
+                       value="@(tb?.Text ?? spec.Text)"
+                       placeholder="@(tb?.PlaceholderText ?? spec.Placeholder)"
+                       disabled="@(designPreview || (tb is not null && !tb.Enabled))"
+                       @oninput="e => OnTextBoxInput(spec.Name, e.Value?.ToString())" />
+                break;
+
+            case ControlKind.Button:
+                var btn = liveControl as Button;
+                <button type="button"
+                        class="wf-button"
+                        disabled="@(designPreview || _session is null || (btn is not null && !btn.Enabled))"
+                        @onclick="() => OnButtonClick(spec.Name)">
+                    @(btn?.Text ?? spec.Text)
+                </button>
+                break;
+
+            case ControlKind.ComboBox:
+                var combo = liveControl as ComboBox;
+                var comboItems = combo is not null
+                    ? combo.Items.Select(x => x?.ToString() ?? string.Empty).ToList()
+                    : (spec.InitialItems?.ToList() ?? []);
+                <select class="wf-combo"
+                        disabled="@(designPreview || _session is null || (combo is not null && !combo.Enabled))"
+                        value="@(combo?.SelectedIndex ?? (comboItems.Count > 0 ? 0 : -1))"
+                        @onchange="e => OnComboChange(spec.Name, e.Value?.ToString())">
+                    @for (var i = 0; i < comboItems.Count; i++)
+                    {
+                        <option value="@i">@comboItems[i]</option>
+                    }
+                </select>
+                break;
+
+            case ControlKind.ListBox:
+                var list = liveControl as ListBox;
+                var listItems = list is not null
+                    ? list.Items.Select(x => x?.ToString() ?? string.Empty).ToList()
+                    : (spec.InitialItems?.ToList() ?? []);
+                var selectedIdx = list?.SelectedIndex ?? -1;
+                <div class="wf-listbox" role="listbox" aria-label="@spec.Name">
+                    @if (listItems.Count == 0)
+                    {
+                        <div class="wf-listbox-empty">(empty)</div>
+                    }
+                    else
+                    {
+                        @for (var i = 0; i < listItems.Count; i++)
+                        {
+                            var idx = i;
+                            <button type="button"
+                                    role="option"
+                                    aria-selected="@(selectedIdx == idx)"
+                                    disabled="@designPreview"
+                                    class="wf-listbox-item @(selectedIdx == idx ? "selected" : "")"
+                                    @onclick="() => OnListSelect(spec.Name, idx)">
+                                @listItems[idx]
+                            </button>
+                        }
+                    }
+                </div>
+                break;
+        }
+    };
+
+    private List<PlacedControl> GetCurrentPlacements()
+    {
+        if (!_customLayouts.TryGetValue(_activeLesson.Id, out var list))
+        {
+            list = [];
+            _customLayouts[_activeLesson.Id] = list;
+        }
+        return list;
+    }
+
+    private void SetCustomFormMode(bool custom)
+    {
+        _isCustomForm = custom;
+        if (custom && GetCurrentPlacements().Count == 0)
+        {
+            _isDesigning = true;
+        }
+    }
+
+    private void PlaceNextControlOfKind(ControlKind kind)
+    {
+        var placed = GetCurrentPlacements();
+        var nextSpec = _activeLesson.Form.Controls
+            .FirstOrDefault(c => c.Kind == kind && placed.All(p => !string.Equals(p.Spec.Name, c.Name, StringComparison.OrdinalIgnoreCase)));
+        if (nextSpec is null) return;
+
+        var idx = placed.Count;
+        var col = idx % 2;
+        var row = idx / 2;
+        placed.Add(new PlacedControl(nextSpec, 16 + col * 224, 16 + row * 72));
+    }
+
+    private void AutoPlaceRemaining()
+    {
+        var placed = GetCurrentPlacements();
+        foreach (var spec in _activeLesson.Form.Controls)
+        {
+            if (placed.Any(p => string.Equals(p.Spec.Name, spec.Name, StringComparison.OrdinalIgnoreCase))) continue;
+            var idx = placed.Count;
+            var col = idx % 2;
+            var row = idx / 2;
+            placed.Add(new PlacedControl(spec, 16 + col * 224, 16 + row * 72));
+        }
+    }
+
+    private void ClearCustomForm()
+    {
+        GetCurrentPlacements().Clear();
+        _isDesigning = true;
+    }
+
+    private void RemovePlacedControl(string name)
+    {
+        var placed = GetCurrentPlacements();
+        placed.RemoveAll(p => string.Equals(p.Spec.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool ValidateCustomBudgetPlaced()
+    {
+        if (!_isCustomForm) return true;
+        var placed = GetCurrentPlacements();
+        var missing = _activeLesson.Form.Controls
+            .Where(c => placed.All(p => !string.Equals(p.Spec.Name, c.Name, StringComparison.OrdinalIgnoreCase)))
+            .Select(c => c.Name)
+            .ToList();
+
+        if (missing.Count == 0) return true;
+
+        _runtimeError = $"Custom Form is missing budgeted controls: {string.Join(", ", missing)}. Place them from the Control Budget (or click Auto-Place All).";
+        _drawerTab = "compiler";
+        _hasRunOnce = true;
+        StateHasChanged();
+        return false;
+    }
+
+    private async Task OnDesignPointerDownAsync(PointerEventArgs e, string itemId, string controlName)
+    {
+        if (!_isCustomForm || !_isDesigning || _dotNetRef is null) return;
+        await JS.InvokeVoidAsync("kodigoDesigner.startDrag", "custom-form-canvas", itemId, controlName, _dotNetRef, e.PointerId, e.ClientX, e.ClientY);
+    }
+
+    [JSInvokable]
+    public void OnControlMoved(string controlName, int x, int y)
+    {
+        var item = GetCurrentPlacements().FirstOrDefault(p => string.Equals(p.Spec.Name, controlName, StringComparison.OrdinalIgnoreCase));
+        if (item is null) return;
+        item.X = x;
+        item.Y = y;
     }
 
     private static string GetForeColorStyle(Control? ctrl)
